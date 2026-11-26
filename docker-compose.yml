@@ -1,30 +1,36 @@
+# Les mots de passe ne sont jamais ecrits ici.
+# En local : ils sont lus depuis un fichier .env (ignore par Git, voir .env.example).
+# Dans Jenkins : ils sont injectes depuis des credentials.
 services:
   mysql:
     image: mysql:8.0
     container_name: mysql-db
     environment:
-      MYSQL_ROOT_PASSWORD: secret
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is not set}
       MYSQL_DATABASE: studentdb
-    ports:
-      - "3306:3306"
+      # Compte dedie a l'application : elle ne se connecte plus en root.
+      MYSQL_USER: studentapp
+      MYSQL_PASSWORD: ${MYSQL_APP_PASSWORD:?MYSQL_APP_PASSWORD is not set}
+    # Port non expose sur l'hote : seule l'application y accede, via le reseau Docker.
     networks:
       - app-network
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -psecret || exit 1"]
+      # $$ : la variable est lue dans le conteneur, le mot de passe n'apparait pas dans ce fichier.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   spring-app:
-    image: anisbengaji/student-management:latest
+    image: ${IMAGE:-anisbengaji/student-management}:${IMAGE_TAG:-latest}
     container_name: student-management
     depends_on:
       mysql:
         condition: service_healthy
     environment:
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/studentdb?createDatabaseIfNotExist=true
-      SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: secret
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/studentdb
+      SPRING_DATASOURCE_USERNAME: studentapp
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_APP_PASSWORD:?MYSQL_APP_PASSWORD is not set}
     ports:
       - "8089:8089"
     networks:

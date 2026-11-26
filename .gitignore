@@ -37,3 +37,6 @@ target/
 *.jar
 gitleaks-report.json
 trivy-fs-report.json
+
+### Secrets ###
+.env

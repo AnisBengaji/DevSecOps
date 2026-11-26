@@ -1,3 +1,5 @@
+# Le Secret "mysql-secret" n'est plus stocke dans Git :
+# il est cree par le pipeline Jenkins depuis ses credentials (stage "Deploy to Kubernetes").
 # 1. PersistentVolume
 apiVersion: v1
 kind: PersistentVolume
@@ -30,6 +32,9 @@ metadata:
   name: mysql
 spec:
   replicas: 1
+  # Recreate : un seul pod a la fois sur le volume, evite deux MySQL sur les memes fichiers.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: mysql
@@ -38,16 +43,49 @@ spec:
       labels:
         app: mysql
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: mysql
           image: mysql:8.0
           env:
-            - name: MYSQL_ROOT_PASSWORD
-              value: secret
             - name: MYSQL_DATABASE
               value: studentdb
+            - name: MYSQL_USER
+              value: studentapp
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_ROOT_PASSWORD
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: MYSQL_PASSWORD
           ports:
             - containerPort: 3306
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" --silent"]
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 3306
+            initialDelaySeconds: 60
+            periodSeconds: 20
           volumeMounts:
             - mountPath: /var/lib/mysql
               name: mysql-storage
